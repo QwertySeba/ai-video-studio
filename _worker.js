@@ -152,7 +152,9 @@ function s3EncodePath(path) {
 }
 
 async function sha256Hex(value) {
-  const bytes = typeof value === "string" ? encoder.encode(value) : value;
+  const bytes = typeof value === "string"
+    ? encoder.encode(value)
+    : value;
 
   return toHex(
     new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
@@ -160,7 +162,10 @@ async function sha256Hex(value) {
 }
 
 async function s3Request(env, method, key, body = "") {
-  const endpoint = String(env.BUCKET_S3_ENDPOINT || "").replace(/\/+$/, "");
+  const endpoint = String(
+    env.BUCKET_S3_ENDPOINT || ""
+  ).replace(/\/+$/, "");
+
   const accessKey = env.BUCKET_S3_ACCESS_KEY;
   const secretKey = env.BUCKET_S3_SECRET_KEY;
   const bucket = env.BUCKET_S3_BUCKET;
@@ -171,13 +176,20 @@ async function s3Request(env, method, key, body = "") {
   }
 
   const endpointUrl = new URL(endpoint);
+
+  if (endpointUrl.protocol !== "https:") {
+    throw new Error("S3_ENDPOINT_MUST_USE_HTTPS");
+  }
+
   const canonicalUri =
     "/" + s3EncodePath(bucket) + "/" + s3EncodePath(key);
 
   const url = endpoint + canonicalUri;
   const now = new Date();
+
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const dateStamp = amzDate.slice(0, 8);
+
   const payloadHash = await sha256Hex(body);
   const host = endpointUrl.host;
 
@@ -196,20 +208,43 @@ async function s3Request(env, method, key, body = "") {
     signedHeaders + "\n" +
     payloadHash;
 
-  const scope = dateStamp + "/" + region + "/s3/aws4_request";
+  const canonicalRequestHash = await sha256Hex(canonicalRequest);
+
+  const scope =
+    dateStamp + "/" + region + "/s3/aws4_request";
 
   const stringToSign =
     "AWS4-HMAC-SHA256\n" +
     amzDate + "\n" +
     scope + "\n" +
-    await sha256Hex(canonicalRequest);
+    canonicalRequestHash;
+
+  // Диагностика не содержит секретного ключа или готовой подписи.
+  const signingDiagnostics = {
+    method,
+    endpoint_host: host,
+    canonical_uri: canonicalUri,
+    region,
+    service: "s3",
+    date: amzDate,
+    credential_scope: scope,
+    payload_sha256: payloadHash,
+    signed_headers: signedHeaders,
+    canonical_headers: canonicalHeaders,
+    canonical_request: canonicalRequest,
+    canonical_request_sha256: canonicalRequestHash,
+    string_to_sign: stringToSign,
+    string_to_sign_sha256: await sha256Hex(stringToSign)
+  };
 
   const kDate = await hmac("AWS4" + secretKey, dateStamp);
   const kRegion = await hmac(kDate, region);
   const kService = await hmac(kRegion, "s3");
   const kSigning = await hmac(kService, "aws4_request");
 
-  const signature = toHex(await hmac(kSigning, stringToSign));
+  const signature = toHex(
+    await hmac(kSigning, stringToSign)
+  );
 
   const authorization =
     "AWS4-HMAC-SHA256 Credential=" + accessKey + "/" + scope +
@@ -217,7 +252,7 @@ async function s3Request(env, method, key, body = "") {
     ", Signature=" + signature;
 
   try {
-    return await fetch(url, {
+    const response = await fetch(url, {
       method,
       headers: {
         "Authorization": authorization,
@@ -227,6 +262,12 @@ async function s3Request(env, method, key, body = "") {
       body: method === "PUT" ? body : undefined,
       redirect: "manual"
     });
+
+    return {
+      response,
+      signing: signingDiagnostics
+    };
+
   } catch (error) {
     console.error("S3 network error:", {
       method,
@@ -234,7 +275,8 @@ async function s3Request(env, method, key, body = "") {
     });
 
     throw new Error(
-      "S3_NETWORK_ERROR: " + String(error?.message || error).slice(0, 300)
+      "S3_NETWORK_ERROR: " +
+      String(error?.message || error).slice(0, 300)
     );
   }
 }
@@ -266,7 +308,9 @@ async function getS3ResponseDetails(response) {
       new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">")
     );
 
-    return match ? decodeXml(match[1]).slice(0, 300) : null;
+    return match
+      ? decodeXml(match[1]).slice(0, 300)
+      : null;
   };
 
   return {
@@ -281,7 +325,8 @@ async function getS3ResponseDetails(response) {
 
 async function runS3Check(env, method, key, body = "") {
   try {
-    const response = await s3Request(env, method, key, body);
+    const result = await s3Request(env, method, key, body);
+    const response = result.response;
 
     const details = response.ok
       ? {
@@ -292,7 +337,8 @@ async function runS3Check(env, method, key, body = "") {
 
     return {
       success: response.ok,
-      ...details
+      ...details,
+      signing: result.signing
     };
 
   } catch (error) {
@@ -340,7 +386,13 @@ async function testBucketConnection(env) {
   let objectMayExist = false;
 
   try {
-    result.put = await runS3Check(env, "PUT", key, content);
+    result.put = await runS3Check(
+      env,
+      "PUT",
+      key,
+      content
+    );
+
     objectMayExist = result.put.success;
 
     if (!result.put.success) {
@@ -348,7 +400,8 @@ async function testBucketConnection(env) {
     }
 
     try {
-      const response = await s3Request(env, "GET", key);
+      const getResult = await s3Request(env, "GET", key);
+      const response = getResult.response;
 
       if (response.ok) {
         const downloaded = await response.text();
@@ -356,12 +409,15 @@ async function testBucketConnection(env) {
         result.get = {
           success: downloaded === content,
           http_status: response.status,
-          content_matches: downloaded === content
+          content_matches: downloaded === content,
+          signing: getResult.signing
         };
       } else {
         result.get = await getS3ResponseDetails(response);
         result.get.success = false;
+        result.get.signing = getResult.signing;
       }
+
     } catch (error) {
       result.get = {
         success: false,
@@ -386,7 +442,11 @@ async function testBucketConnection(env) {
 
   } finally {
     if (objectMayExist) {
-      result.cleanup = await runS3Check(env, "DELETE", key);
+      result.cleanup = await runS3Check(
+        env,
+        "DELETE",
+        key
+      );
     }
   }
 
@@ -586,7 +646,9 @@ export default {
         }, 503);
       }
 
-      const initData = request.headers.get("X-Telegram-Init-Data");
+      const initData = request.headers.get(
+        "X-Telegram-Init-Data"
+      );
 
       if (!initData || initData.length > 10000) {
         return json({
@@ -594,7 +656,10 @@ export default {
         }, 401);
       }
 
-      const verified = await verifyTelegram(initData, env.BOT_TOKEN);
+      const verified = await verifyTelegram(
+        initData,
+        env.BOT_TOKEN
+      );
 
       if (!verified.user) {
         return json({
