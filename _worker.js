@@ -59,9 +59,9 @@ async function verifyTelegram(initData, botToken) {
 
     // ВАЖНО: ключ — BOT_TOKEN, сообщение — WebAppData
     const secretKey = await hmac(
-      botToken,
-      "WebAppData"
-    );
+  "WebAppData",
+  botToken
+);
 
     const calculatedHash = toHex(
       await hmac(secretKey, dataCheckString)
