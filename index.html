@@ -1,1 +1,251 @@
 
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#10111a">
+  <title>AI Video Studio</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #10111a;
+      color: #f5f5fa;
+      font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+      padding: 20px 16px 100px;
+    }
+    .app { max-width: 600px; margin: auto; }
+    .top {
+      display: flex; justify-content: space-between;
+      align-items: center; margin-bottom: 26px;
+    }
+    .logo { font-size: 21px; font-weight: 800; }
+    .logo span { color: #a78bfa; }
+    .lang, .pro {
+      border: 1px solid #34354a; background: #1b1c29;
+      color: white; border-radius: 12px; padding: 9px 12px;
+      font-weight: 700;
+    }
+    .hero {
+      background: linear-gradient(135deg,#292044,#171c35);
+      border: 1px solid #514078; border-radius: 22px;
+      padding: 23px; margin-bottom: 22px;
+    }
+    .hero h1 { font-size: 25px; margin: 0 0 10px; }
+    .hero p { color: #c2bfd3; line-height: 1.5; margin: 0 0 18px; }
+    .upload {
+      display: block; text-align: center; padding: 22px 12px;
+      border: 1px dashed #8b75c7; border-radius: 16px;
+      background: #211d35; cursor: pointer;
+    }
+    .upload strong { display: block; margin: 9px 0 5px; }
+    .upload small { color: #aaa4bd; }
+    input[type=file] { display: none; }
+    .section-title { font-size: 18px; margin: 24px 0 13px; }
+    .grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    }
+    .card {
+      background: #1a1b28; border: 1px solid #2d2e40;
+      border-radius: 17px; padding: 17px; min-height: 116px;
+    }
+    .card .ico { font-size: 25px; }
+    .card strong { display: block; margin: 10px 0 5px; }
+    .muted { color: #9c9caf; font-size: 13px; line-height: 1.4; }
+    .platforms { display: flex; gap: 9px; }
+    .platform {
+      flex: 1; text-align: center; padding: 14px 5px;
+      background: #1a1b28; border: 1px solid #303144;
+      border-radius: 14px; font-size: 13px;
+    }
+    .platform b { display: block; font-size: 22px; margin-bottom: 7px; }
+    .stats {
+      display: flex; justify-content: space-between; gap: 10px;
+      background: #1a1b28; border-radius: 16px; padding: 17px;
+      border: 1px solid #303144;
+    }
+    .stats strong { font-size: 20px; display: block; margin-bottom: 5px; }
+    .bottom {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      background: #171824; border-top: 1px solid #303144;
+      display: flex; justify-content: space-around;
+      padding: 11px 3px calc(11px + env(safe-area-inset-bottom));
+      z-index: 5;
+    }
+    .nav {
+      color: #89899e; border: 0; background: none;
+      font-size: 11px; cursor: pointer; min-width: 58px;
+    }
+    .nav span { display: block; font-size: 21px; margin-bottom: 4px; }
+    .nav.active { color: #b69aff; }
+    button { cursor: pointer; }
+    .primary {
+      width: 100%; padding: 14px; margin-top: 13px;
+      border: 0; border-radius: 13px; color: white;
+      font-weight: 800; font-size: 15px;
+      background: linear-gradient(90deg,#7654dc,#a35be8);
+    }
+    .notice {
+      display: none; background: #29263b; border: 1px solid #65518e;
+      padding: 13px; border-radius: 12px; margin-top: 12px;
+      color: #ded5fa; overflow-wrap: anywhere;
+    }
+    .page { display: none; }
+    .page.active { display: block; }
+    .empty {
+      text-align: center; padding: 35px 15px;
+      background: #1a1b28; border-radius: 17px;
+      color: #aaaabd; line-height: 1.6;
+    }
+    .probox {
+      background: linear-gradient(135deg,#30234c,#20243c);
+      border: 1px solid #66518d; border-radius: 19px; padding: 22px;
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="logo">AI Video <span>Studio</span></div>
+    <button class="lang" id="langBtn" onclick="toggleLang()">RU / EN</button>
+  </header>
+
+  <main>
+    <section class="page active" id="home">
+      <div class="hero">
+        <h1 data-ru="Создавай видео с AI" data-en="Create videos with AI">Создавай видео с AI</h1>
+        <p data-ru="Загрузи видео. Найди лучшие моменты. Создай короткие ролики для социальных сетей."
+           data-en="Upload a video. Find the best moments. Create short clips for social media.">
+          Загрузи видео. Найди лучшие моменты. Создай короткие ролики для социальных сетей.
+        </p>
+        <label class="upload" for="videoFile">
+          <div style="font-size:34px">⬆️</div>
+          <strong data-ru="Загрузить видео" data-en="Upload video">Загрузить видео</strong>
+          <small data-ru="Выбери видео на своём устройстве"
+                 data-en="Choose a video from your device">Выбери видео на своём устройстве</small>
+        </label>
+        <input id="videoFile" type="file" accept="video/*">
+        <div class="notice" id="fileNotice"></div>
+        <button class="primary" onclick="selectVideo()"
+          data-ru="Начать обработку" data-en="Start processing">Начать обработку</button>
+      </div>
+
+      <h2 class="section-title" data-ru="Возможности AI" data-en="AI features">Возможности AI</h2>
+      <div class="grid">
+        <div class="card"><div class="ico">🎯</div><strong data-ru="Лучшие моменты" data-en="Best moments">Лучшие моменты</strong><div class="muted" data-ru="Поиск интересных фрагментов" data-en="Find engaging clips">Поиск интересных фрагментов</div></div>
+        <div class="card"><div class="ico">✂️</div><strong data-ru="Умная нарезка" data-en="Smart clipping">Умная нарезка</strong><div class="muted" data-ru="Создание коротких роликов" data-en="Create short videos">Создание коротких роликов</div></div>
+        <div class="card"><div class="ico">💬</div><strong data-ru="Субтитры" data-en="Captions">Субтитры</strong><div class="muted" data-ru="Распознавание речи" data-en="Speech recognition">Распознавание речи</div></div>
+        <div class="card"><div class="ico">🎬</div><strong data-ru="Автомонтаж" data-en="Auto editing">Автомонтаж</strong><div class="muted" data-ru="Формат и оформление видео" data-en="Video format and style">Формат и оформление видео</div></div>
+      </div>
+
+      <h2 class="section-title" data-ru="Публикация" data-en="Publishing">Публикация</h2>
+      <div class="platforms">
+        <div class="platform"><b>◎</b>Instagram</div>
+        <div class="platform"><b>♪</b>TikTok</div>
+        <div class="platform"><b>▶</b>YouTube</div>
+      </div>
+
+      <h2 class="section-title" data-ru="Твой аккаунт" data-en="Your account">Твой аккаунт</h2>
+      <div class="stats">
+        <div><strong>FREE</strong><div class="muted" data-ru="Тариф" data-en="Plan">Тариф</div></div>
+        <div><strong>0 / 3</strong><div class="muted" data-ru="Обработки" data-en="Processes">Обработки</div></div>
+        <div><strong>0</strong><div class="muted" data-ru="Видео" data-en="Videos">Видео</div></div>
+      </div>
+    </section>
+
+    <section class="page" id="videos">
+      <h2 class="section-title" data-ru="Мои видео" data-en="My videos">Мои видео</h2>
+      <div class="empty" data-ru="🎞️ Здесь будут твои проекты и готовые ролики."
+           data-en="🎞️ Your projects and finished clips will appear here.">
+        🎞️ Здесь будут твои проекты и готовые ролики.
+      </div>
+    </section>
+
+    <section class="page" id="edit">
+      <h2 class="section-title" data-ru="AI Монтаж" data-en="AI Editing">AI Монтаж</h2>
+      <div class="card">
+        <div class="ico">✨</div>
+        <strong data-ru="Умный монтаж" data-en="Smart editing">Умный монтаж</strong>
+        <div class="muted" data-ru="Здесь появятся настройки нарезки, субтитров и оформления."
+             data-en="Clip, subtitle and styling controls will appear here.">
+          Здесь появятся настройки нарезки, субтитров и оформления.
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="publish">
+      <h2 class="section-title" data-ru="Публикации" data-en="Publishing">Публикации</h2>
+      <div class="empty" data-ru="🔗 Здесь можно будет подключить социальные сети и управлять публикациями."
+           data-en="🔗 Connect social accounts and manage posts here.">
+        🔗 Здесь можно будет подключить социальные сети и управлять публикациями.
+      </div>
+    </section>
+
+    <section class="page" id="profile">
+      <h2 class="section-title" data-ru="Мой профиль" data-en="My profile">Мой профиль</h2>
+      <div class="probox">
+        <h2>AI Video Studio Pro</h2>
+        <p class="muted" data-ru="Больше обработок. Продвинутый AI. Автоматический монтаж."
+           data-en="More processing. Advanced AI. Automatic editing.">
+          Больше обработок. Продвинутый AI. Автоматический монтаж.
+        </p>
+        <button class="primary" onclick="alert('PRO скоро будет доступен!')"
+          data-ru="Скоро: подключить PRO" data-en="Coming soon: Get PRO">
+          Скоро: подключить PRO
+        </button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<nav class="bottom">
+  <button class="nav active" onclick="go('home',this)"><span>⌂</span><i data-ru="Главная" data-en="Home">Главная</i></button>
+  <button class="nav" onclick="go('videos',this)"><span>▣</span><i data-ru="Видео" data-en="Videos">Видео</i></button>
+  <button class="nav" onclick="go('edit',this)"><span>✂</span><i data-ru="Монтаж" data-en="Edit">Монтаж</i></button>
+  <button class="nav" onclick="go('publish',this)"><span>↗</span><i data-ru="Посты" data-en="Posts">Посты</i></button>
+  <button class="nav" onclick="go('profile',this)"><span>◉</span><i data-ru="Профиль" data-en="Profile">Профиль</i></button>
+</nav>
+
+<script>
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    tg.setHeaderColor('#10111a');
+    tg.setBackgroundColor('#10111a');
+  }
+
+  let lang = 'ru';
+
+  function toggleLang() {
+    lang = lang === 'ru' ? 'en' : 'ru';
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-ru]').forEach(el => {
+      el.textContent = el.dataset[lang];
+    });
+    document.getElementById('langBtn').textContent =
+      lang === 'ru' ? 'RU / EN' : 'EN / RU';
+  }
+
+  function go(page, button) {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.getElementById(page).classList.add('active');
+    document.querySelectorAll('.nav').forEach(n => n.classList.remove('active'));
+    button.classList.add('active');
+    window.scrollTo(0, 0);
+  }
+
+  function selectVideo() {
+    const file = document.getElementById('videoFile').files[0];
+    const notice = document.getElementById('fileNotice');
+    notice.style.display = 'block';
+    notice.textContent = file
+      ? (lang === 'ru' ? 'Выбрано видео: ' : 'Selected video: ') + file.name +
+        (lang === 'ru' ? '. Загрузка и AI-обработка будут подключены на следующем этапе.' : '. Upload and AI processing will be added in the next stage.')
+      : (lang === 'ru' ? 'Сначала выбери видео.' : 'Please choose a video first.');
+  }
+</script>
+</body>
+</html>
