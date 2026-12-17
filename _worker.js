@@ -26,14 +26,10 @@ function toHex(bytes) {
 }
 
 function safeEqual(a, b) {
-  if (typeof a !== "string" || typeof b !== "string") {
-    return false;
-  }
-
+  if (typeof a !== "string" || typeof b !== "string") return false;
   if (a.length !== b.length) return false;
 
   let result = 0;
-
   for (let i = 0; i < a.length; i++) {
     result |= a.charCodeAt(i) ^ b.charCodeAt(i);
   }
@@ -57,15 +53,15 @@ async function verifyTelegram(initData, botToken) {
     params.delete("hash");
 
     const dataCheckString = Array.from(params.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
       .map(([key, value]) => `${key}=${value}`)
       .join("\n");
 
     // Правильный алгоритм Telegram:
-    // HMAC_SHA256(key=BOT_TOKEN, message="WebAppData")
-    const secretKey = await hmac(botToken, "WebAppData");
+    // HMAC_SHA256(key="WebAppData", message=BOT_TOKEN)
+    const secretKey = await hmac("WebAppData", botToken);
 
-    // Затем HMAC_SHA256(key=secretKey, message=dataCheckString)
+    // Проверяем подпись полученных данных
     const calculatedHash = toHex(
       await hmac(secretKey, dataCheckString)
     );
