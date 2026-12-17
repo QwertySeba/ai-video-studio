@@ -3,6 +3,12 @@
   "name": "ai-video-studio",
   "main": "./_worker.js",
   "compatibility_date": "2026-12-10",
+  "keep_vars": true,
+  "vars": {
+    "BUCKET_S3_ENDPOINT": "https://s3.buckets.ru",
+    "BUCKET_S3_REGION": "ru-1",
+    "BUCKET_S3_BUCKET": "ai-video-studio"
+  },
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
