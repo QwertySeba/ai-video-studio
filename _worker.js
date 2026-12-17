@@ -5,10 +5,7 @@ async function hmac(key, message) {
   const cryptoKey = await crypto.subtle.importKey(
     "raw",
     typeof key === "string" ? encoder.encode(key) : key,
-    {
-      name: "HMAC",
-      hash: "SHA-256"
-    },
+    { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]
   );
@@ -24,18 +21,12 @@ async function hmac(key, message) {
 
 function toHex(bytes) {
   return Array.from(bytes)
-    .map(byte => byte.toString(16).padStart(2, "0"))
+    .map(b => b.toString(16).padStart(2, "0"))
     .join("");
 }
 
 function safeEqual(a, b) {
-  if (typeof a !== "string" || typeof b !== "string") {
-    return false;
-  }
-
-  if (a.length !== b.length) {
-    return false;
-  }
+  if (a.length !== b.length) return false;
 
   let result = 0;
 
@@ -48,28 +39,28 @@ function safeEqual(a, b) {
 
 async function verifyTelegram(initData, botToken) {
   try {
-    if (!initData || !botToken) return null;
+    if (!initData) {
+      return { error: "Missing Telegram data" };
+    }
 
     const params = new URLSearchParams(initData);
     const receivedHash = params.get("hash");
 
-    if (!receivedHash) return null;
+    if (!receivedHash) {
+      return { error: "Telegram signature is missing" };
+    }
 
     params.delete("hash");
 
     const dataCheckString = Array.from(params.entries())
-      .sort(([a], [b]) => {
-        if (a < b) return -1;
-        if (a > b) return 1;
-        return 0;
-      })
+      .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
       .map(([key, value]) => `${key}=${value}`)
       .join("\n");
 
-    // Telegram Web App signature verification
+    // ВАЖНО: ключ — BOT_TOKEN, сообщение — WebAppData
     const secretKey = await hmac(
-      "WebAppData",
-      botToken
+      botToken,
+      "WebAppData"
     );
 
     const calculatedHash = toHex(
@@ -77,32 +68,36 @@ async function verifyTelegram(initData, botToken) {
     );
 
     if (!safeEqual(calculatedHash, receivedHash)) {
-      return null;
+      return { error: "Telegram signature is invalid" };
     }
 
     const authDate = Number(params.get("auth_date"));
     const now = Math.floor(Date.now() / 1000);
 
-    if (
-      !Number.isFinite(authDate) ||
-      authDate <= 0 ||
-      authDate > now + 30 ||
-      now - authDate > 86400
-    ) {
-      return null;
+    if (!Number.isFinite(authDate) || authDate <= 0) {
+      return { error: "Invalid authentication date" };
+    }
+
+    if (authDate > now + 30 || now - authDate > 86400) {
+      return { error: "Telegram authentication has expired" };
     }
 
     const userData = params.get("user");
 
-    if (!userData) return null;
+    if (!userData) {
+      return { error: "Telegram user data is missing" };
+    }
 
     const user = JSON.parse(userData);
 
-    if (!user || !user.id) return null;
+    if (!user || !user.id) {
+      return { error: "Invalid Telegram user" };
+    }
 
-    return user;
+    return { user };
+
   } catch (error) {
-    return null;
+    return { error: "Authentication processing error" };
   }
 }
 
@@ -120,7 +115,7 @@ export default {
 
       if (!env.BOT_TOKEN) {
         return Response.json(
-          { error: "Server is not configured" },
+          { error: "BOT_TOKEN is not configured" },
           { status: 503 }
         );
       }
@@ -131,7 +126,7 @@ export default {
 
       if (!initData) {
         return Response.json(
-          { error: "Missing Telegram data" },
+          { error: "Telegram data was not received" },
           { status: 401 }
         );
       }
@@ -143,14 +138,14 @@ export default {
         );
       }
 
-      const user = await verifyTelegram(
+      const result = await verifyTelegram(
         initData,
         env.BOT_TOKEN
       );
 
-      if (!user) {
+      if (!result.user) {
         return Response.json(
-          { error: "Invalid Telegram authentication" },
+          { error: result.error },
           { status: 401 }
         );
       }
@@ -158,9 +153,9 @@ export default {
       return Response.json({
         ok: true,
         user: {
-          id: user.id,
-          first_name: user.first_name || "",
-          username: user.username || ""
+          id: result.user.id,
+          first_name: result.user.first_name || "",
+          username: result.user.username || ""
         }
       });
     }
