@@ -47,6 +47,7 @@
       background: #1a1b28;
       color: #aaaabd;
       font-size: 13px;
+      overflow-wrap: anywhere;
     }
 
     .hero {
@@ -415,15 +416,22 @@
   }
 
   let lang = 'ru';
+  let authenticatedUser = null;
+  let authError = null;
 
-  // Проверка подлинности входа через Telegram
   async function authenticateTelegram() {
     const status = document.getElementById('authStatus');
 
+    status.textContent = lang === 'ru'
+      ? 'Проверяем вход через Telegram…'
+      : 'Verifying Telegram login…';
+
     if (!tg || !tg.initData) {
-      status.textContent = lang === 'ru'
-        ? 'Откройте приложение через Telegram, чтобы войти.'
-        : 'Open the app through Telegram to sign in.';
+      authError = lang === 'ru'
+        ? 'Telegram не передал данные авторизации. Открой Mini App через кнопку в боте.'
+        : 'Telegram did not provide authentication data. Open the Mini App using the bot button.';
+
+      status.textContent = authError;
       return;
     }
 
@@ -431,6 +439,7 @@
       const response = await fetch('/api/auth/telegram', {
         method: 'POST',
         headers: {
+          'Content-Type': 'application/json',
           'X-Telegram-Init-Data': tg.initData
         }
       });
@@ -438,21 +447,31 @@
       const result = await response.json();
 
       if (!response.ok || !result.ok || !result.user) {
-        throw new Error(result.error || 'Authentication failed');
+        throw new Error(
+          result.error || ('HTTP ' + response.status)
+        );
       }
 
-      const firstName = result.user.first_name || 'пользователь';
+      authenticatedUser = result.user;
+      authError = null;
+      status.dataset.authenticated = 'true';
+
+      const firstName = authenticatedUser.first_name || '';
 
       status.textContent = lang === 'ru'
-        ? '✓ Вы вошли через Telegram, ' + firstName
-        : '✓ Signed in through Telegram, ' + firstName;
+        ? '✓ Вход подтверждён через Telegram' + (firstName ? ', ' + firstName : '')
+        : '✓ Telegram login verified' + (firstName ? ', ' + firstName : '');
 
     } catch (error) {
       console.error('Telegram auth error:', error);
 
-      status.textContent = lang === 'ru'
-        ? 'Не удалось подтвердить вход. Закройте и снова откройте Mini App.'
-        : 'Authentication failed. Close and reopen the Mini App.';
+      authenticatedUser = null;
+      authError = error.message || 'Unknown error';
+      status.dataset.authenticated = 'false';
+
+      status.textContent = (lang === 'ru'
+        ? 'Ошибка авторизации: '
+        : 'Authentication error: ') + authError;
     }
   }
 
@@ -469,10 +488,20 @@
 
     const status = document.getElementById('authStatus');
 
-    if (status.dataset.authenticated === 'true') {
+    if (authenticatedUser) {
+      const firstName = authenticatedUser.first_name || '';
+
       status.textContent = lang === 'ru'
-        ? '✓ Вы вошли через Telegram'
-        : '✓ Signed in through Telegram';
+        ? '✓ Вход подтверждён через Telegram' + (firstName ? ', ' + firstName : '')
+        : '✓ Telegram login verified' + (firstName ? ', ' + firstName : '');
+    } else if (authError) {
+      status.textContent = (lang === 'ru'
+        ? 'Ошибка авторизации: '
+        : 'Authentication error: ') + authError;
+    } else {
+      status.textContent = lang === 'ru'
+        ? 'Проверяем вход через Telegram…'
+        : 'Verifying Telegram login…';
     }
   }
 
