@@ -1,3 +1,4 @@
+
 const SUPABASE_URL = "https://jdzhromxxeabtthheclz.supabase.co";
 const encoder = new TextEncoder();
 
@@ -152,7 +153,10 @@ function s3EncodePath(path) {
 
 async function sha256Hex(value) {
   const bytes = typeof value === "string" ? encoder.encode(value) : value;
-  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+
+  return toHex(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
+  );
 }
 
 async function s3Request(env, method, key, body = "") {
@@ -167,13 +171,16 @@ async function s3Request(env, method, key, body = "") {
   }
 
   const endpointUrl = new URL(endpoint);
-  const canonicalUri = "/" + s3EncodePath(bucket) + "/" + s3EncodePath(key);
+  const canonicalUri =
+    "/" + s3EncodePath(bucket) + "/" + s3EncodePath(key);
+
   const url = endpoint + canonicalUri;
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const dateStamp = amzDate.slice(0, 8);
   const payloadHash = await sha256Hex(body);
   const host = endpointUrl.host;
+
   const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
 
   const canonicalHeaders =
@@ -201,6 +208,7 @@ async function s3Request(env, method, key, body = "") {
   const kRegion = await hmac(kDate, region);
   const kService = await hmac(kRegion, "s3");
   const kSigning = await hmac(kService, "aws4_request");
+
   const signature = toHex(await hmac(kSigning, stringToSign));
 
   const authorization =
@@ -208,78 +216,181 @@ async function s3Request(env, method, key, body = "") {
     ", SignedHeaders=" + signedHeaders +
     ", Signature=" + signature;
 
-  return fetch(url, {
-    method,
-    headers: {
-      "Authorization": authorization,
-      "x-amz-content-sha256": payloadHash,
-      "x-amz-date": amzDate
-    },
-    body: method === "PUT" ? body : undefined,
-    redirect: "manual"
-  });
+  try {
+    return await fetch(url, {
+      method,
+      headers: {
+        "Authorization": authorization,
+        "x-amz-content-sha256": payloadHash,
+        "x-amz-date": amzDate
+      },
+      body: method === "PUT" ? body : undefined,
+      redirect: "manual"
+    });
+  } catch (error) {
+    console.error("S3 network error:", {
+      method,
+      message: String(error?.message || error)
+    });
+
+    throw new Error(
+      "S3_NETWORK_ERROR: " + String(error?.message || error).slice(0, 300)
+    );
+  }
+}
+
+// --------------------
+// Подробная диагностика S3
+// --------------------
+
+function decodeXml(value) {
+  return String(value || "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+async function getS3ResponseDetails(response) {
+  let body = "";
+
+  try {
+    body = await response.text();
+  } catch {
+    body = "Could not read response body";
+  }
+
+  const extract = tag => {
+    const match = body.match(
+      new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">")
+    );
+
+    return match ? decodeXml(match[1]).slice(0, 300) : null;
+  };
+
+  return {
+    http_status: response.status,
+    status_text: response.statusText || "",
+    code: extract("Code"),
+    message: extract("Message"),
+    request_id: extract("RequestId"),
+    response_body: body.slice(0, 1200)
+  };
+}
+
+async function runS3Check(env, method, key, body = "") {
+  try {
+    const response = await s3Request(env, method, key, body);
+
+    const details = response.ok
+      ? {
+          http_status: response.status,
+          success: true
+        }
+      : await getS3ResponseDetails(response);
+
+    return {
+      success: response.ok,
+      ...details
+    };
+
+  } catch (error) {
+    return {
+      success: false,
+      error: String(error?.message || error).slice(0, 500)
+    };
+  }
 }
 
 async function testBucketConnection(env) {
-  const key = "diagnostics/connection-test-" + crypto.randomUUID() + ".txt";
+  const key =
+    "diagnostics/connection-test-" +
+    crypto.randomUUID() +
+    ".txt";
+
   const content = "AI Video Studio Bucket.ru connection test";
 
-  const checks = {
-    put: false,
-    get: false,
-    head: false,
-    delete: false,
-    cleanup: false
+  const result = {
+    configuration: {
+      endpoint: env.BUCKET_S3_ENDPOINT ? "configured" : "missing",
+      bucket: env.BUCKET_S3_BUCKET ? "configured" : "missing",
+      region: env.BUCKET_S3_REGION ? "configured" : "missing",
+      access_key: env.BUCKET_S3_ACCESS_KEY ? "configured" : "missing",
+      secret_key: env.BUCKET_S3_SECRET_KEY ? "configured" : "missing"
+    },
+    put: null,
+    get: null,
+    head: null,
+    delete: null,
+    cleanup: null
   };
+
+  if (
+    !env.BUCKET_S3_ENDPOINT ||
+    !env.BUCKET_S3_BUCKET ||
+    !env.BUCKET_S3_REGION ||
+    !env.BUCKET_S3_ACCESS_KEY ||
+    !env.BUCKET_S3_SECRET_KEY
+  ) {
+    result.error = "S3_CONFIGURATION_MISSING";
+    return result;
+  }
 
   let objectMayExist = false;
 
   try {
-    const put = await s3Request(env, "PUT", key, content);
-    checks.put = put.ok;
-    objectMayExist = put.ok;
-    await put.body?.cancel();
+    result.put = await runS3Check(env, "PUT", key, content);
+    objectMayExist = result.put.success;
 
-    if (!put.ok) return checks;
-
-    const get = await s3Request(env, "GET", key);
-
-    if (get.ok) {
-      checks.get = (await get.text()) === content;
-    } else {
-      await get.body?.cancel();
+    if (!result.put.success) {
+      return result;
     }
 
-    const head = await s3Request(env, "HEAD", key);
-    checks.head = head.ok;
-    await head.body?.cancel();
+    try {
+      const response = await s3Request(env, "GET", key);
 
-    const del = await s3Request(env, "DELETE", key);
-    checks.delete = del.ok;
+      if (response.ok) {
+        const downloaded = await response.text();
 
-    if (checks.delete) objectMayExist = false;
-
-    await del.body?.cancel();
-
-    if (!objectMayExist) {
-      const afterDelete = await s3Request(env, "HEAD", key);
-      checks.cleanup = afterDelete.status === 404;
-      await afterDelete.body?.cancel();
+        result.get = {
+          success: downloaded === content,
+          http_status: response.status,
+          content_matches: downloaded === content
+        };
+      } else {
+        result.get = await getS3ResponseDetails(response);
+        result.get.success = false;
+      }
+    } catch (error) {
+      result.get = {
+        success: false,
+        error: String(error?.message || error).slice(0, 500)
+      };
     }
 
-    return checks;
+    result.head = await runS3Check(env, "HEAD", key);
+
+    result.delete = await runS3Check(env, "DELETE", key);
+
+    if (result.delete.success) {
+      objectMayExist = false;
+
+      const afterDelete = await runS3Check(env, "HEAD", key);
+
+      result.cleanup = {
+        success: afterDelete.http_status === 404,
+        verification: afterDelete
+      };
+    }
 
   } finally {
     if (objectMayExist) {
-      try {
-        const cleanup = await s3Request(env, "DELETE", key);
-        checks.cleanup = cleanup.ok;
-        await cleanup.body?.cancel();
-      } catch {
-        checks.cleanup = false;
-      }
+      result.cleanup = await runS3Check(env, "DELETE", key);
     }
   }
+
+  return result;
 }
 
 // --------------------
@@ -470,19 +581,25 @@ export default {
       }
 
       if (!env.BOT_TOKEN) {
-        return json({ error: "Telegram authentication is not configured" }, 503);
+        return json({
+          error: "Telegram authentication is not configured"
+        }, 503);
       }
 
       const initData = request.headers.get("X-Telegram-Init-Data");
 
       if (!initData || initData.length > 10000) {
-        return json({ error: "Telegram authentication required" }, 401);
+        return json({
+          error: "Telegram authentication required"
+        }, 401);
       }
 
       const verified = await verifyTelegram(initData, env.BOT_TOKEN);
 
       if (!verified.user) {
-        return json({ error: "Telegram authentication failed" }, 401);
+        return json({
+          error: "Telegram authentication failed"
+        }, 401);
       }
 
       if (String(verified.user.id) !== "8042163572") {
@@ -492,19 +609,26 @@ export default {
       try {
         const checks = await testBucketConnection(env);
 
-        const ok = checks.put && checks.get && checks.head &&
-          checks.delete && checks.cleanup;
+        const ok =
+          checks.put?.success &&
+          checks.get?.success &&
+          checks.head?.success &&
+          checks.delete?.success &&
+          checks.cleanup?.success;
 
-        return json({ ok, checks }, ok ? 200 : 502);
+        console.log("Bucket.ru diagnostic result:", checks);
+
+        return json({
+          ok: Boolean(ok),
+          checks
+        }, ok ? 200 : 502);
 
       } catch (error) {
-        console.error("Bucket.ru diagnostic failed:", error.message);
+        console.error("Bucket.ru diagnostic failed:", error);
 
         return json({
           ok: false,
-          error: error.message === "S3_CONFIGURATION_MISSING"
-            ? "Bucket.ru configuration is incomplete"
-            : "Bucket.ru connection test failed"
+          error: String(error?.message || error).slice(0, 500)
         }, 502);
       }
     }
