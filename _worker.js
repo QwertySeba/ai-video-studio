@@ -21,11 +21,15 @@ async function hmac(key, message) {
 
 function toHex(bytes) {
   return Array.from(bytes)
-    .map(b => b.toString(16).padStart(2, "0"))
+    .map(byte => byte.toString(16).padStart(2, "0"))
     .join("");
 }
 
 function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") {
+    return false;
+  }
+
   if (a.length !== b.length) return false;
 
   let result = 0;
@@ -39,8 +43,8 @@ function safeEqual(a, b) {
 
 async function verifyTelegram(initData, botToken) {
   try {
-    if (!initData) {
-      return { error: "Missing Telegram data" };
+    if (!initData || !botToken) {
+      return { error: "Missing Telegram data or bot token" };
     }
 
     const params = new URLSearchParams(initData);
@@ -53,16 +57,15 @@ async function verifyTelegram(initData, botToken) {
     params.delete("hash");
 
     const dataCheckString = Array.from(params.entries())
-      .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+      .sort(([a], [b]) => a.localeCompare(b))
       .map(([key, value]) => `${key}=${value}`)
       .join("\n");
 
-    // ВАЖНО: ключ — BOT_TOKEN, сообщение — WebAppData
-    const secretKey = await hmac(
-  "WebAppData",
-  botToken
-);
+    // Правильный алгоритм Telegram:
+    // HMAC_SHA256(key=BOT_TOKEN, message="WebAppData")
+    const secretKey = await hmac(botToken, "WebAppData");
 
+    // Затем HMAC_SHA256(key=secretKey, message=dataCheckString)
     const calculatedHash = toHex(
       await hmac(secretKey, dataCheckString)
     );
@@ -78,7 +81,11 @@ async function verifyTelegram(initData, botToken) {
       return { error: "Invalid authentication date" };
     }
 
-    if (authDate > now + 30 || now - authDate > 86400) {
+    if (authDate > now + 30) {
+      return { error: "Authentication date is in the future" };
+    }
+
+    if (now - authDate > 86400) {
       return { error: "Telegram authentication has expired" };
     }
 
@@ -95,10 +102,19 @@ async function verifyTelegram(initData, botToken) {
     }
 
     return { user };
-
   } catch (error) {
-    return { error: "Authentication processing error" };
+    return { error: "Could not process Telegram authentication data" };
   }
+}
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store"
+    }
+  });
 }
 
 export default {
@@ -107,17 +123,11 @@ export default {
 
     if (url.pathname === "/api/auth/telegram") {
       if (request.method !== "POST") {
-        return Response.json(
-          { error: "Method not allowed" },
-          { status: 405 }
-        );
+        return json({ error: "Method not allowed" }, 405);
       }
 
       if (!env.BOT_TOKEN) {
-        return Response.json(
-          { error: "BOT_TOKEN is not configured" },
-          { status: 503 }
-        );
+        return json({ error: "BOT_TOKEN is not configured" }, 503);
       }
 
       const initData = request.headers.get(
@@ -125,17 +135,11 @@ export default {
       );
 
       if (!initData) {
-        return Response.json(
-          { error: "Telegram data was not received" },
-          { status: 401 }
-        );
+        return json({ error: "Telegram data was not received" }, 401);
       }
 
       if (initData.length > 10000) {
-        return Response.json(
-          { error: "Telegram data is too large" },
-          { status: 413 }
-        );
+        return json({ error: "Telegram data is too large" }, 413);
       }
 
       const result = await verifyTelegram(
@@ -144,18 +148,17 @@ export default {
       );
 
       if (!result.user) {
-        return Response.json(
-          { error: result.error },
-          { status: 401 }
-        );
+        return json({ error: result.error }, 401);
       }
 
-      return Response.json({
+      return json({
         ok: true,
         user: {
           id: result.user.id,
           first_name: result.user.first_name || "",
-          username: result.user.username || ""
+          last_name: result.user.last_name || "",
+          username: result.user.username || "",
+          language_code: result.user.language_code || ""
         }
       });
     }
