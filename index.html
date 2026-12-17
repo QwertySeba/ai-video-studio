@@ -279,9 +279,36 @@
     .profile-info-row:last-child { border-bottom: 0; }
 
     .profile-info-row span:first-child { color: #9c9caf; }
+
     .profile-info-row span:last-child {
       text-align: right;
       overflow-wrap: anywhere;
+    }
+
+    .storage-box {
+      background: #1a1b28;
+      border: 1px solid #514078;
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+
+    .storage-result {
+      display: none;
+      margin-top: 13px;
+      padding: 12px;
+      border-radius: 12px;
+      background: #10111a;
+      color: #c2bfd3;
+      font-size: 13px;
+      line-height: 1.7;
+      overflow-wrap: anywhere;
+      white-space: pre-line;
+    }
+
+    .storage-button:disabled {
+      opacity: 0.6;
+      cursor: wait;
     }
   </style>
 </head>
@@ -476,6 +503,29 @@
         </div>
       </div>
 
+      <!-- Диагностика Bucket.ru -->
+      <div class="storage-box">
+        <h3 data-ru="Хранилище видео" data-en="Video storage">
+          Хранилище видео
+        </h3>
+        <p class="muted"
+          data-ru="Проверка соединения с Bucket.ru. Доступна только владельцу проекта."
+          data-en="Bucket.ru connection test. Available only to the project owner.">
+          Проверка соединения с Bucket.ru. Доступна только владельцу проекта.
+        </p>
+
+        <button
+          class="primary storage-button"
+          id="storageTestBtn"
+          onclick="runStorageTest()"
+          data-ru="Проверить Bucket.ru"
+          data-en="Test Bucket.ru">
+          Проверить Bucket.ru
+        </button>
+
+        <div class="storage-result" id="storageTestResult"></div>
+      </div>
+
       <div class="probox">
         <h2>AI Video Studio Pro</h2>
         <p class="muted"
@@ -627,6 +677,75 @@
         : 'Authentication error: ') + authError;
 
       renderProfile();
+    }
+  }
+
+  async function runStorageTest() {
+    const button = document.getElementById('storageTestBtn');
+    const resultBox = document.getElementById('storageTestResult');
+
+    if (!tg || !tg.initData) {
+      resultBox.style.display = 'block';
+      resultBox.textContent = lang === 'ru'
+        ? 'Ошибка: данные Telegram недоступны. Открой приложение через бота.'
+        : 'Error: Telegram data is unavailable. Open the app through the bot.';
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = lang === 'ru' ? 'Проверяем…' : 'Testing…';
+
+    resultBox.style.display = 'block';
+    resultBox.textContent = lang === 'ru'
+      ? 'Выполняется проверка Bucket.ru…'
+      : 'Testing Bucket.ru connection…';
+
+    try {
+      const response = await fetch('/api/storage/test', {
+        method: 'POST',
+        headers: {
+          'X-Telegram-Init-Data': tg.initData
+        }
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.ok) {
+        throw new Error(data.error || ('HTTP ' + response.status));
+      }
+
+      const checks = data.checks || {};
+      const labels = {
+        put: 'PUT',
+        get: 'GET',
+        head: 'HEAD',
+        delete: 'DELETE',
+        cleanup: 'CLEANUP'
+      };
+
+      const lines = Object.entries(labels).map(([key, label]) => {
+        const passed = checks[key] === true ||
+          checks[key]?.ok === true ||
+          checks[key]?.success === true;
+
+        return (passed ? '✓ ' : '✗ ') + label;
+      });
+
+      resultBox.textContent = (lang === 'ru'
+        ? 'Результат проверки:\n'
+        : 'Test result:\n') + lines.join('\n');
+
+    } catch (error) {
+      console.error('Bucket storage test error:', error);
+
+      resultBox.textContent = (lang === 'ru'
+        ? 'Ошибка проверки: '
+        : 'Test failed: ') + (error.message || 'Unknown error');
+    } finally {
+      button.disabled = false;
+      button.textContent = lang === 'ru'
+        ? 'Проверить Bucket.ru'
+        : 'Test Bucket.ru';
     }
   }
 
