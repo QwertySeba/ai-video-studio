@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -7,6 +6,7 @@
   <meta name="theme-color" content="#10111a">
   <title>AI Video Studio</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
   <style>
     * { box-sizing: border-box; }
 
@@ -211,6 +211,78 @@
       border-radius: 19px;
       padding: 22px;
     }
+
+    .profile-card {
+      background: linear-gradient(135deg,#25213b,#1a1b28);
+      border: 1px solid #514078;
+      border-radius: 19px;
+      padding: 20px;
+      margin-bottom: 14px;
+    }
+
+    .profile-name {
+      font-size: 21px;
+      font-weight: 800;
+      margin-bottom: 6px;
+      overflow-wrap: anywhere;
+    }
+
+    .profile-username {
+      color: #aaaabd;
+      font-size: 14px;
+      overflow-wrap: anywhere;
+    }
+
+    .balance-card {
+      background: linear-gradient(135deg,#30234c,#20243c);
+      border: 1px solid #66518d;
+      border-radius: 19px;
+      padding: 22px;
+      margin-bottom: 18px;
+    }
+
+    .balance-label {
+      color: #c2bfd3;
+      font-size: 14px;
+      margin-bottom: 10px;
+    }
+
+    .balance-value {
+      font-size: 36px;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .balance-note {
+      color: #aaa4bd;
+      font-size: 12px;
+      margin-top: 8px;
+    }
+
+    .profile-info {
+      background: #1a1b28;
+      border: 1px solid #303144;
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 18px;
+    }
+
+    .profile-info-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 0;
+      border-bottom: 1px solid #303144;
+      font-size: 13px;
+    }
+
+    .profile-info-row:last-child { border-bottom: 0; }
+
+    .profile-info-row span:first-child { color: #9c9caf; }
+    .profile-info-row span:last-child {
+      text-align: right;
+      overflow-wrap: anywhere;
+    }
   </style>
 </head>
 
@@ -369,6 +441,41 @@
         Мой профиль
       </h2>
 
+      <div class="profile-card">
+        <div class="profile-name" id="profileName">Загрузка профиля…</div>
+        <div class="profile-username" id="profileUsername">
+          Ожидаем данные Telegram
+        </div>
+      </div>
+
+      <div class="balance-card">
+        <div class="balance-label"
+          data-ru="Мой баланс" data-en="My balance">
+          Мой баланс
+        </div>
+        <div class="balance-value" id="balanceValue">— ⭐</div>
+        <div class="balance-note"
+          data-ru="Личный баланс AI Video Studio"
+          data-en="Your personal AI Video Studio balance">
+          Личный баланс AI Video Studio
+        </div>
+      </div>
+
+      <div class="profile-info">
+        <div class="profile-info-row">
+          <span data-ru="Тариф" data-en="Plan">Тариф</span>
+          <span>FREE</span>
+        </div>
+        <div class="profile-info-row">
+          <span data-ru="Telegram ID" data-en="Telegram ID">Telegram ID</span>
+          <span id="profileTelegramId">—</span>
+        </div>
+        <div class="profile-info-row">
+          <span data-ru="Реферальный код" data-en="Referral code">Реферальный код</span>
+          <span id="profileReferralCode">—</span>
+        </div>
+      </div>
+
       <div class="probox">
         <h2>AI Video Studio Pro</h2>
         <p class="muted"
@@ -377,7 +484,7 @@
           Больше обработок. Продвинутый AI. Автоматический монтаж.
         </p>
 
-        <button class="primary" onclick="alert('PRO скоро будет доступен!')"
+        <button class="primary" onclick="alert(lang === 'ru' ? 'PRO скоро будет доступен!' : 'PRO will be available soon!')"
           data-ru="Скоро: подключить PRO"
           data-en="Coming soon: Get PRO">
           Скоро: подключить PRO
@@ -419,6 +526,51 @@
   let authenticatedUser = null;
   let authError = null;
 
+  function renderProfile() {
+    const nameElement = document.getElementById('profileName');
+    const usernameElement = document.getElementById('profileUsername');
+    const balanceElement = document.getElementById('balanceValue');
+    const telegramIdElement = document.getElementById('profileTelegramId');
+    const referralElement = document.getElementById('profileReferralCode');
+
+    if (!authenticatedUser) {
+      nameElement.textContent = lang === 'ru'
+        ? 'Профиль недоступен'
+        : 'Profile unavailable';
+
+      usernameElement.textContent = lang === 'ru'
+        ? 'Не удалось получить данные Telegram'
+        : 'Could not load Telegram data';
+
+      balanceElement.textContent = '— ⭐';
+      telegramIdElement.textContent = '—';
+      referralElement.textContent = '—';
+      return;
+    }
+
+    const firstName = authenticatedUser.first_name || '';
+    const lastName = authenticatedUser.last_name || '';
+    const fullName = `${firstName} ${lastName}`.trim();
+
+    nameElement.textContent = fullName ||
+      (lang === 'ru' ? 'Пользователь Telegram' : 'Telegram user');
+
+    usernameElement.textContent = authenticatedUser.username
+      ? '@' + authenticatedUser.username
+      : (lang === 'ru' ? 'Telegram аккаунт' : 'Telegram account');
+
+    const balance = Number(authenticatedUser.balance_stars);
+
+    balanceElement.textContent =
+      (Number.isFinite(balance) ? balance.toLocaleString() : '0') + ' ⭐';
+
+    telegramIdElement.textContent =
+      authenticatedUser.telegram_id || '—';
+
+    referralElement.textContent =
+      authenticatedUser.referral_code || '—';
+  }
+
   async function authenticateTelegram() {
     const status = document.getElementById('authStatus');
 
@@ -432,6 +584,7 @@
         : 'Telegram did not provide authentication data. Open the Mini App using the bot button.';
 
       status.textContent = authError;
+      renderProfile();
       return;
     }
 
@@ -447,9 +600,7 @@
       const result = await response.json();
 
       if (!response.ok || !result.ok || !result.user) {
-        throw new Error(
-          result.error || ('HTTP ' + response.status)
-        );
+        throw new Error(result.error || ('HTTP ' + response.status));
       }
 
       authenticatedUser = result.user;
@@ -462,6 +613,8 @@
         ? '✓ Вход подтверждён через Telegram' + (firstName ? ', ' + firstName : '')
         : '✓ Telegram login verified' + (firstName ? ', ' + firstName : '');
 
+      renderProfile();
+
     } catch (error) {
       console.error('Telegram auth error:', error);
 
@@ -472,6 +625,8 @@
       status.textContent = (lang === 'ru'
         ? 'Ошибка авторизации: '
         : 'Authentication error: ') + authError;
+
+      renderProfile();
     }
   }
 
@@ -503,6 +658,8 @@
         ? 'Проверяем вход через Telegram…'
         : 'Verifying Telegram login…';
     }
+
+    renderProfile();
   }
 
   function go(page, button) {
@@ -537,6 +694,7 @@
           : 'Please choose a video first.');
   }
 
+  renderProfile();
   authenticateTelegram();
 </script>
 </body>
